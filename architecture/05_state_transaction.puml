@@ -1,0 +1,50 @@
+@startuml
+title Payment Fraud Detection System — Transaction & Triage Lifecycle (FR-4, FR-5, NFR-3)
+
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam state {
+    BackgroundColor #F8FAFC
+    BorderColor #334155
+    ArrowColor #334155
+    FontColor #0F172A
+}
+
+[*] --> RECEIVED : POST /api/v1/transactions/score
+
+RECEIVED --> REJECTED_INVALID : Schema invalid or missing\nX-Idempotency-Key (HTTP 400)
+REJECTED_INVALID --> [*]
+
+RECEIVED --> IDEMPOTENT_REPLAY : X-Idempotency-Key found\nin Redis (24h TTL)
+IDEMPOTENT_REPLAY --> [*] : Return cached response\n(idempotent_replay=true)
+
+RECEIVED --> ENRICHING_FEATURES : Cache miss (new tx)
+state ENRICHING_FEATURES : Compute Redis sliding windows\n(1h, 24h, 7d, spend, geo-velocity)\nper feature_schema v1.0.0
+
+ENRICHING_FEATURES --> SCORING : 7-feature vector assembled
+state SCORING : Run B1 rules + POST /predict\nLightGBM + TreeSHAP (30 ms budget)
+
+SCORING --> DEGRADED_FALLBACK : ML timeout (> 30 ms),\nHTTP 503, or Circuit OPEN
+state DEGRADED_FALLBACK : scoring_mode = rules_fallback\nrisk_level = DEGRADED_FALLBACK\nrisk_score = null (NFR-3)
+
+SCORING --> ALLOW : risk_score < 0.35\n(LOW, review_status=NOT_REQUIRED)
+SCORING --> MANUAL_REVIEW : 0.35 <= risk_score < 0.80\n(MEDIUM, review_status=PENDING)
+SCORING --> DECLINE : risk_score >= 0.80\n(HIGH, review_status=NOT_REQUIRED)
+
+DEGRADED_FALLBACK --> ALLOW : B1 verdict = ALLOW
+DEGRADED_FALLBACK --> MANUAL_REVIEW : B1 verdict = MANUAL_REVIEW
+DEGRADED_FALLBACK --> DECLINE : B1 verdict = DECLINE
+
+state MANUAL_REVIEW : review_status = PENDING\nQueued in React Dashboard\n(GET /api/v1/reviews)
+
+MANUAL_REVIEW --> APPROVE_OVERRIDE : Analyst POST /api/v1/reviews/{tx_id}/decision\naction=APPROVE_OVERRIDE + comment
+MANUAL_REVIEW --> CONFIRM_FRAUD : Analyst POST /api/v1/reviews/{tx_id}/decision\naction=CONFIRM_FRAUD + comment
+
+state APPROVE_OVERRIDE : Finalized & logged in PostgreSQL\n(duplicate override -> HTTP 409)
+state CONFIRM_FRAUD : Finalized & logged in PostgreSQL\n(fraud ground truth; retry -> HTTP 409)
+
+ALLOW --> [*] : Persisted & cached (24h)
+DECLINE --> [*] : Persisted & cached (24h)
+APPROVE_OVERRIDE --> [*]
+CONFIRM_FRAUD --> [*]
+@enduml
