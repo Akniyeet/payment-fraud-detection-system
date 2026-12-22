@@ -1,0 +1,63 @@
+@startuml
+title Payment Fraud Detection System — Real-Time Scoring Sequence (FR-1..FR-4, NFR-3)
+
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam BoxPadding 10
+
+autonumber
+
+actor "Payment Client\n(POS / E-Commerce)" as Client
+participant "Go Scoring Gateway\n(HTTP :8080)" as GW
+database "Redis 7\n(Idempotency & Velocity)" as Redis
+participant "FastAPI ML Service\n(LightGBM + TreeSHAP :8000)" as ML
+database "PostgreSQL 16\n(Audit & Review Store)" as PG
+
+Client -> GW : POST /api/v1/transactions/score\n(Header: X-Idempotency-Key, JSON payload)
+activate GW
+
+GW -> GW : Validate JSON schema, card_token (SHA-256),\nand required X-Idempotency-Key
+
+alt Invalid payload or missing X-Idempotency-Key
+    GW --> Client : 400 Bad Request (VALIDATION_ERROR)
+else Valid request
+    GW -> Redis : GET idemp:{X-Idempotency-Key}
+    alt Idempotent cache hit (within 24h TTL)
+        Redis --> GW : Cached TransactionScoreResponse
+        GW --> Client : 200 OK (idempotent_replay=true)
+    else Cache miss (new transaction)
+        GW -> Redis : Pipeline: ZREMRANGEBYSCORE & ZADD (t - window, t]\nCompute velocity features (feature_schema v1.0.0,\nincludes_current=true, cents_half_even)
+        Redis --> GW : card_1hr/24hr/7d_count, card_24hr_spend, ip_velocity_kmh
+
+        GW -> GW : Evaluate Baseline Rules (B1) &\nassemble 7-feature MLFeatureVector
+
+        alt ML Circuit Breaker CLOSED or HALF_OPEN
+            GW -> ML : POST /predict (7-feature vector, timeout = 30 ms)
+            activate ML
+            alt ML responds within 30 ms
+                ML -> ML : LightGBM inference + TreeSHAP top-3
+                ML --> GW : 200 OK (fraud_probability, shap_top_3, inference_ms)
+                GW -> GW : Apply FR-4 thresholds:\n< 0.35 ALLOW | 0.35-0.80 MANUAL_REVIEW | >= 0.80 DECLINE\n(scoring_mode=hybrid, risk_level=LOW/MEDIUM/HIGH)
+            else Timeout (> 30 ms) or HTTP 503 / Error
+                ML --x GW : Timeout / Service Unavailable
+                GW -> GW : Record failure & Graceful Fallback (NFR-3)\nUse B1 rules verdict (risk_score=null,\nscoring_mode=rules_fallback, risk_level=DEGRADED_FALLBACK)
+            end
+            deactivate ML
+        else ML Circuit Breaker OPEN
+            GW -> GW : Bypass ML -> B1 rules verdict\n(risk_score=null, scoring_mode=rules_fallback,\nrisk_level=DEGRADED_FALLBACK)
+        end
+
+        GW -> PG : INSERT transactions, decisions, explanations\n(review_status=PENDING if MANUAL_REVIEW else NOT_REQUIRED)
+        PG --> GW : Commit OK
+
+        GW -> Redis : SETEX idemp:{X-Idempotency-Key} 86400 response_json
+        Redis --> GW : OK
+
+        GW --> Client : 200 OK TransactionScoreResponse\n(decision, risk_score, top_factors, latency_ms)
+    end
+end
+
+deactivate GW
+@enduml
