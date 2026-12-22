@@ -1,0 +1,776 @@
+openapi: 3.1.0
+info:
+  title: Real-Time Payment Fraud Detection API
+  version: 1.0.0
+  description: >
+    Shared OpenAPI 3.1 interface contract across the Go Scoring Gateway,
+    Python FastAPI ML Inference Service (LightGBM + TreeSHAP), and React
+    Analyst Dashboard. Feature vector definitions are synchronized 1-to-1 with
+    services/ml-service/data_pipeline/config/feature_schema.yaml (v1.0.0).
+    Decision thresholds follow SRS FR-4 (< 0.35 ALLOW, 0.35-0.80 MANUAL_REVIEW,
+    >= 0.80 DECLINE). On ML timeout (> 30 ms) or unavailability, the gateway
+    degrades gracefully to baseline heuristic rules (B1) with risk_level
+    DEGRADED_FALLBACK (NFR-3).
+
+servers:
+  - url: http://localhost:8080
+    description: Local Go Scoring Gateway (Docker Compose)
+  - url: http://ml-service:8000
+    description: Internal FastAPI ML Inference Service (Docker network)
+
+tags:
+  - name: Health
+    description: Service liveness and readiness probes
+  - name: Scoring
+    description: Synchronous payment transaction fraud scoring (FR-1, FR-4, NFR-3)
+  - name: Analyst Review
+    description: Manual review queue, explainability details, and triage overrides (FR-5, NFR-5)
+  - name: Analytics
+    description: Real-time operational metrics and KPI summaries (UC7)
+  - name: Internal ML Service
+    description: Internal REST contract between Go Gateway and FastAPI ML Service (FR-3, NFR-5)
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Service health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is healthy and ready to accept traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/v1/transactions/score:
+    post:
+      tags: [Scoring]
+      summary: Synchronous real-time fraud scoring
+      description: >
+        Validates incoming payment payload, checks Redis idempotency cache,
+        computes sliding-window velocity features per feature_schema.yaml v1.0.0
+        (left-open/right-closed window, includes_current=true, cents_half_even),
+        executes baseline rules (B1) and LightGBM ML scoring (30 ms timeout budget),
+        and returns a tri-tier routing decision.
+      operationId: scoreTransaction
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransactionScoreRequest"
+      responses:
+        "200":
+          description: Fraud evaluation verdict returned (fresh or idempotent cache hit)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionScoreResponse"
+        "400":
+          description: Schema validation failed or missing X-Idempotency-Key header
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Unexpected internal gateway error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/reviews:
+    get:
+      tags: [Analyst Review]
+      summary: List transactions and manual review queue
+      description: >
+        Returns scored transactions with filtering by decision tier, review status,
+        risk score bounds, and transaction ID search for the React Analyst Dashboard.
+      operationId: listReviews
+      parameters:
+        - name: decision
+          in: query
+          required: false
+          description: Filter by automated decision tier
+          schema:
+            $ref: "#/components/schemas/Decision"
+        - name: review_status
+          in: query
+          required: false
+          description: Filter by analyst triage state
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
+        - name: min_score
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0.0
+            maximum: 1.0
+        - name: max_score
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0.0
+            maximum: 1.0
+        - name: search
+          in: query
+          required: false
+          description: Partial or exact transaction_id or merchant_id match
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated list of transactions with SHAP drivers and review status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewListResponse"
+        "400":
+          description: Invalid query filter parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/reviews/{tx_id}/decision:
+    post:
+      tags: [Analyst Review]
+      summary: Submit analyst triage override decision
+      description: >
+        Records a certified analyst's manual override (APPROVE_OVERRIDE or
+        CONFIRM_FRAUD) with a mandatory audit comment in PostgreSQL (FR-5, FR-6).
+      operationId: submitAnalystDecision
+      parameters:
+        - name: tx_id
+          in: path
+          required: true
+          description: UUID of the transaction under review
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalystDecisionRequest"
+      responses:
+        "200":
+          description: Analyst override recorded and audit log persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalystDecisionResponse"
+        "400":
+          description: Invalid override action or missing mandatory comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Transaction has already been finalized by an analyst
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/stats:
+    get:
+      tags: [Analytics]
+      summary: Retrieve live operational dashboard KPIs
+      description: >
+        Aggregates transaction volume, decision distribution, review queue backlog,
+        latency percentiles, and ML circuit-breaker state.
+      operationId: getStats
+      parameters:
+        - name: window
+          in: query
+          required: false
+          description: Aggregation window
+          schema:
+            type: string
+            enum: [1h, 24h, 7d]
+            default: 24h
+      responses:
+        "200":
+          description: Operational KPI summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsResponse"
+
+  /predict:
+    post:
+      tags: [Internal ML Service]
+      summary: Internal LightGBM risk scoring with TreeSHAP attributions
+      description: >
+        Called synchronously by the Go Gateway with a strict 30 ms timeout budget.
+        Accepts the exact 7-feature vector from feature_schema.yaml (v1.0.0) and
+        returns calibrated fraud probability plus top-3 TreeSHAP risk drivers.
+      operationId: predictFraud
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MLPredictRequest"
+      responses:
+        "200":
+          description: ML inference probability and top-3 SHAP attributions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MLPredictResponse"
+        "422":
+          description: Malformed or incomplete feature vector
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: ML model artifact not loaded or service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  parameters:
+    IdempotencyKeyHeader:
+      name: X-Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Client-generated unique key retained in Redis for 24 hours. Repeated
+        requests return the cached decision without re-invoking ML or incrementing
+        velocity counters (NFR-3).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        example: "IDEMP-20261223-9f31a"
+
+  schemas:
+    Decision:
+      type: string
+      enum: [ALLOW, MANUAL_REVIEW, DECLINE]
+      description: >
+        Tri-tier routing verdict: ALLOW (< 0.35), MANUAL_REVIEW (0.35-0.80),
+        DECLINE (>= 0.80).
+
+    RiskLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, DEGRADED_FALLBACK]
+
+    ScoringMode:
+      type: string
+      enum: [rules, ml, hybrid, rules_fallback]
+
+    ReviewStatus:
+      type: string
+      enum: [NOT_REQUIRED, PENDING, APPROVE_OVERRIDE, CONFIRM_FRAUD]
+
+    AnalystAction:
+      type: string
+      enum: [APPROVE_OVERRIDE, CONFIRM_FRAUD]
+
+    HealthResponse:
+      type: object
+      required: [status, service, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+          example: "ok"
+        service:
+          type: string
+          example: "fraud-gateway"
+        version:
+          type: string
+          example: "1.0.0-alpha"
+        model_version:
+          type: ["string", "null"]
+          example: "lgbm-v1.0.0"
+        feature_schema_version:
+          type: ["string", "null"]
+          example: "1.0.0"
+        timestamp:
+          type: string
+          format: date-time
+
+    TransactionScoreRequest:
+      type: object
+      required:
+        - transaction_id
+        - card_token
+        - amount
+        - currency
+        - timestamp
+        - merchant_id
+        - merchant_category_code
+        - ip_address
+        - device_fingerprint
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        card_token:
+          type: string
+          description: SHA-256 hashed card identifier used as Redis feature key (no plain-text PAN/CVV per NFR-4)
+          minLength: 16
+          example: "sha256:9b74c9897bac770ffc029102a200c5de2f4a11b2c3d4e5f6a7b8c9d0e1f2a3b4"
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          example: 485.50
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: ISO-4217 3-letter currency code
+          example: "USD"
+        timestamp:
+          type: string
+          format: date-time
+          description: RFC-3339 UTC timestamp (converted internally to epoch ms per feature_schema.yaml)
+          example: "2026-12-23T14:32:10Z"
+        merchant_id:
+          type: string
+          minLength: 1
+          example: "mrc_electronics_402"
+        merchant_category_code:
+          type: string
+          pattern: "^[0-9]{4}$"
+          default: "0000"
+          description: 4-digit MCC code (defaults to "0000" if missing in upstream feed)
+          example: "5732"
+        ip_address:
+          type: string
+          description: IPv4 or IPv6 client address
+          example: "185.22.64.112"
+        device_fingerprint:
+          type: string
+          minLength: 4
+          example: "dev_fp_7c82a1e9"
+        latitude:
+          type: ["number", "null"]
+          minimum: -90
+          maximum: 90
+          description: Optional latitude for Haversine geo-velocity (ip_velocity_kmh defaults to 0.0 when null)
+          example: 51.1694
+        longitude:
+          type: ["number", "null"]
+          minimum: -180
+          maximum: 180
+          description: Optional longitude for Haversine geo-velocity (ip_velocity_kmh defaults to 0.0 when null)
+          example: 71.4491
+
+    ShapFeature:
+      type: object
+      required: [feature, value, contribution]
+      properties:
+        feature:
+          type: string
+          example: "card_1hr_count"
+        value:
+          type: ["number", "string"]
+          example: 6
+        contribution:
+          type: number
+          description: Positive value pushes risk up; negative value pushes risk down
+          example: 0.284
+
+    VelocityContext:
+      type: object
+      required:
+        - card_1hr_count
+        - card_24hr_count
+        - card_7d_count
+        - card_24hr_spend
+        - ip_velocity_kmh
+      properties:
+        card_1hr_count:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 6
+        card_24hr_count:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 14
+        card_7d_count:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 29
+        card_24hr_spend:
+          type: number
+          minimum: 0
+          example: 1920.75
+        ip_velocity_kmh:
+          type: number
+          minimum: 0
+          default: 0.0
+          example: 840.2
+
+    TransactionScoreResponse:
+      type: object
+      required:
+        - transaction_id
+        - decision
+        - risk_score
+        - risk_level
+        - scoring_mode
+        - triggered_rules
+        - top_factors
+        - latency_ms
+        - idempotent_replay
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        decision:
+          $ref: "#/components/schemas/Decision"
+        risk_score:
+          type: ["number", "null"]
+          minimum: 0.0
+          maximum: 1.0
+          description: Fraud probability in [0.0, 1.0]; null if scored purely via rules_fallback
+          example: 0.7245
+        risk_level:
+          $ref: "#/components/schemas/RiskLevel"
+        scoring_mode:
+          $ref: "#/components/schemas/ScoringMode"
+        triggered_rules:
+          type: array
+          items:
+            type: string
+          example: ["velocity_1h_high", "amount_spike"]
+        top_factors:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/ShapFeature"
+        latency_ms:
+          type: integer
+          minimum: 0
+          example: 24
+        idempotent_replay:
+          type: boolean
+          example: false
+
+    ReviewItem:
+      type: object
+      required:
+        - transaction_id
+        - card_token_masked
+        - amount
+        - currency
+        - merchant_id
+        - merchant_category_code
+        - timestamp
+        - decision
+        - risk_score
+        - risk_level
+        - scoring_mode
+        - review_status
+        - triggered_rules
+        - top_factors
+        - latency_ms
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        card_token_masked:
+          type: string
+          description: Truncated/masked hash safe for UI display
+          example: "sha256:9b74...a3b4"
+        amount:
+          type: number
+        currency:
+          type: string
+        merchant_id:
+          type: string
+        merchant_category_code:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        decision:
+          $ref: "#/components/schemas/Decision"
+        risk_score:
+          type: ["number", "null"]
+        risk_level:
+          $ref: "#/components/schemas/RiskLevel"
+        scoring_mode:
+          $ref: "#/components/schemas/ScoringMode"
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        triggered_rules:
+          type: array
+          items:
+            type: string
+        top_factors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShapFeature"
+        explanation_text:
+          type: ["string", "null"]
+          description: Human-readable explanation or deterministic template fallback
+        velocity_context:
+          $ref: "#/components/schemas/VelocityContext"
+        latency_ms:
+          type: integer
+        analyst_comment:
+          type: ["string", "null"]
+        reviewed_at:
+          type: ["string", "null"]
+          format: date-time
+
+    ReviewListResponse:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewItem"
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    AnalystDecisionRequest:
+      type: object
+      required: [action, comment]
+      properties:
+        action:
+          $ref: "#/components/schemas/AnalystAction"
+        comment:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: Mandatory audit justification for the override
+          example: "Cardholder confirmed purchase via outbound verification call."
+        analyst_id:
+          type: string
+          example: "analyst_akniyet"
+
+    AnalystDecisionResponse:
+      type: object
+      required: [transaction_id, review_status, comment, reviewed_at]
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        comment:
+          type: string
+        analyst_id:
+          type: string
+        reviewed_at:
+          type: string
+          format: date-time
+
+    StatsResponse:
+      type: object
+      required:
+        - window
+        - total_scored
+        - allow_count
+        - manual_review_count
+        - decline_count
+        - degraded_fallback_count
+        - pending_review_count
+        - manual_review_rate
+        - decline_rate
+        - p50_latency_ms
+        - p95_latency_ms
+        - p99_latency_ms
+        - ml_circuit_state
+      properties:
+        window:
+          type: string
+          example: "24h"
+        total_scored:
+          type: integer
+          minimum: 0
+        allow_count:
+          type: integer
+          minimum: 0
+        manual_review_count:
+          type: integer
+          minimum: 0
+        decline_count:
+          type: integer
+          minimum: 0
+        degraded_fallback_count:
+          type: integer
+          minimum: 0
+        pending_review_count:
+          type: integer
+          minimum: 0
+        manual_review_rate:
+          type: number
+          minimum: 0
+          maximum: 1
+        decline_rate:
+          type: number
+          minimum: 0
+          maximum: 1
+        p50_latency_ms:
+          type: number
+        p95_latency_ms:
+          type: number
+        p99_latency_ms:
+          type: number
+        ml_circuit_state:
+          type: string
+          enum: [CLOSED, HALF_OPEN, OPEN]
+
+    MLFeatureVector:
+      type: object
+      description: >
+        Exact 7-feature vector matching services/ml-service/data_pipeline/config/feature_schema.yaml
+        (version 1.0.0). Window semantics: (t - window, t], includes_current=true,
+        timestamp_unit=ms, money_rounding=cents_half_even.
+      required:
+        - amount
+        - merchant_category_code
+        - card_1hr_count
+        - card_24hr_count
+        - card_7d_count
+        - card_24hr_spend
+        - ip_velocity_kmh
+      additionalProperties: false
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          description: Transaction amount (float64 payload feature)
+          example: 485.50
+        merchant_category_code:
+          type: string
+          default: "0000"
+          description: 4-digit MCC string (default "0000")
+          example: "5732"
+        card_1hr_count:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 3600s sliding-window transaction count for card_token (includes current tx)
+          example: 6
+        card_24hr_count:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 86400s sliding-window transaction count for card_token (includes current tx)
+          example: 14
+        card_7d_count:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 604800s sliding-window transaction count for card_token (includes current tx)
+          example: 29
+        card_24hr_spend:
+          type: number
+          minimum: 0
+          description: 86400s cumulative spend in currency units using cents_half_even rounding
+          example: 1920.75
+        ip_velocity_kmh:
+          type: number
+          minimum: 0
+          default: 0.0
+          description: Haversine geo-velocity km/h over 604800s window (min_elapsed_seconds=1, default 0.0)
+          example: 840.2
+
+    MLPredictRequest:
+      type: object
+      required: [transaction_id, features]
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        feature_schema_version:
+          type: string
+          default: "1.0.0"
+          example: "1.0.0"
+        features:
+          $ref: "#/components/schemas/MLFeatureVector"
+
+    MLPredictResponse:
+      type: object
+      required:
+        - transaction_id
+        - fraud_probability
+        - inference_ms
+        - model_version
+        - shap_top_3
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        fraud_probability:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          example: 0.7245
+        inference_ms:
+          type: number
+          minimum: 0
+          example: 11.4
+        model_version:
+          type: string
+          example: "lgbm-v1.0.0"
+        shap_top_3:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/ShapFeature"
+
+    ErrorResponse:
+      type: object
+      required: [error_code, message]
+      properties:
+        error_code:
+          type: string
+          example: "VALIDATION_ERROR"
+        message:
+          type: string
+          example: "Missing required field: card_token"
+        details:
+          type: array
+          items:
+            type: string

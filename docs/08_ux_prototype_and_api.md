@@ -149,3 +149,25 @@ The interactive prototype is fully self-contained as a zero-dependency, single-f
 - **Tab 3 (Gateway & Shopper):** Toggle between `Low risk`, `Medium risk`, and `High risk` chips. Observe the synchronous REST API request/response JSON payloads and the corresponding shopper view (Direct Success, 3D-Secure SMS/OTP Challenge, or Security Decline).
 - **Tab 4 (ML Outage):** Click `Simulate ML service outage`. Observe the circuit breaker change from `Closed` to `Open`, the median latency drop to ~12 ms, and the scoring mode switch to deterministic rule evaluation (`DEGRADED_FALLBACK`).
 - **Tab 5 (Traceability):** Confirm the formal mapping between the interactive UI, system use cases, and functional specifications.
+
+
+---
+
+## Canonical OpenAPI 3.1 Contract (Sprint 004 / PFD-20)
+
+The authoritative, machine-validated OpenAPI 3.1.0 specification shared across the Go Scoring Gateway, FastAPI ML Service, and React Analyst Dashboard is maintained in [`api/openapi.yaml`](../api/openapi.yaml) (validated with zero syntax/schema errors in Swagger Editor OAS 3.1).
+
+### Endpoint Summary
+| Method & Path | Service | Purpose |
+| :--- | :--- | :--- |
+| `GET /healthz` | Gateway / ML | Liveness, readiness, and active `model_version` / `feature_schema_version` probe |
+| `POST /api/v1/transactions/score` | Go Gateway | Synchronous scoring with required `X-Idempotency-Key` header (24h Redis TTL) |
+| `GET /api/v1/reviews` | Go Gateway | Paginated transaction and manual review queue with decision/score/search filters |
+| `POST /api/v1/reviews/{tx_id}/decision` | Go Gateway | Analyst triage override (`APPROVE_OVERRIDE` / `CONFIRM_FRAUD`) with mandatory audit comment |
+| `GET /api/v1/stats` | Go Gateway | Real-time KPI summary (`1h`, `24h`, `7d`), latency percentiles, and ML circuit-breaker state |
+| `POST /predict` | FastAPI ML | Internal LightGBM inference + top-3 TreeSHAP attributions (30 ms timeout budget) |
+
+### Key Contract Rules
+* **Feature Parity (`v1.0.0`):** `MLFeatureVector` matches the exact 7 features in [`services/ml-service/data_pipeline/config/feature_schema.yaml`](../services/ml-service/data_pipeline/config/feature_schema.yaml) (`amount`, `merchant_category_code`, `card_1hr_count`, `card_24hr_count`, `card_7d_count`, `card_24hr_spend`, `ip_velocity_kmh`) with `(t - window, t]`, `includes_current: true`, and `cents_half_even` semantics.
+* **Decision Thresholds (FR-4):** `< 0.35` -> `ALLOW`, `0.35–0.80` -> `MANUAL_REVIEW`, `>= 0.80` -> `DECLINE`.
+* **Graceful Fallback (NFR-3):** If `/predict` exceeds `30 ms`, returns `503`, or the circuit breaker is `OPEN`, the gateway falls back to baseline heuristic rules (`B1`) with `scoring_mode: rules_fallback`, `risk_level: DEGRADED_FALLBACK`, and `risk_score: null`.
