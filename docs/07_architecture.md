@@ -102,3 +102,25 @@ java -jar plantuml.jar -tsvg *.puml
 ### Online alternative
 
 Paste the source into [`plantuml.com/plantuml`](https://plantuml.com/plantuml)
+
+
+---
+
+## Behavioral Architecture Diagrams (Sprint 004 / PFD-20)
+
+### 4. Real-Time Scoring Sequence Diagram
+Shows the synchronous end-to-end execution of `POST /api/v1/transactions/score`, including schema validation, Redis idempotency lookup (24h TTL), sliding-window feature extraction (`feature_schema.yaml` v1.0.0), LightGBM + TreeSHAP inference (`POST /predict` with a 30 ms timeout budget), circuit-breaker fallback to baseline rules (`B1` / `DEGRADED_FALLBACK`), and PostgreSQL audit persistence.
+
+![Real-Time Scoring Sequence](../architecture/04_sequence_scoring.svg)
+
+*Source:* [`architecture/04_sequence_scoring.puml`](../architecture/04_sequence_scoring.puml)
+
+### 5. Transaction & Analyst Triage State Diagram
+Defines all valid lifecycle states of a payment transaction from ingestion (`RECEIVED`) through automated tri-tier routing (`ALLOW`, `MANUAL_REVIEW`, `DECLINE`, or `DEGRADED_FALLBACK`) to finalized analyst overrides (`APPROVE_OVERRIDE`, `CONFIRM_FRAUD`) with HTTP `409 Conflict` protection against duplicate overrides.
+
+![Transaction and Triage Lifecycle](../architecture/05_state_transaction.svg)
+
+*Source:* [`architecture/05_state_transaction.puml`](../architecture/05_state_transaction.puml)
+
+### Architectural Alignment Note (REST/JSON Internal Contract)
+To simplify cross-service contract validation and debugging across Go, Python, and React within the capstone timeline, internal communication between the Go Scoring Gateway and the FastAPI ML Service uses synchronous HTTP/JSON (`POST /predict`) defined in [`api/openapi.yaml`](../api/openapi.yaml) rather than gRPC. The 7-feature payload is strictly synchronized with [`services/ml-service/data_pipeline/config/feature_schema.yaml`](../services/ml-service/data_pipeline/config/feature_schema.yaml) (`v1.0.0`), targeting 500 RPS with P95 < 100 ms and P99 < 200 ms.
