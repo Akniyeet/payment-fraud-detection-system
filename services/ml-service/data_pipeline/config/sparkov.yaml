@@ -1,0 +1,23 @@
+dataset: sparkov
+# Kaggle "kartik2112/fraud-detection". The author's own train/test files are merged and re-split.
+inputs: [fraudTrain.csv, fraudTest.csv]
+currency: USD
+split: {train: 0.70, val: 0.15, test: 0.15}
+parity_sample_size: 1000
+parity_min_cards: 10
+# Sparkov has text categories; the API (FR-1) needs a 4-digit MCC. One distinct code per category.
+mcc_map:
+  entertainment: "7999"
+  food_dining: "5812"
+  gas_transport: "5541"
+  grocery_net: "5499"
+  grocery_pos: "5411"
+  health_fitness: "7997"
+  home: "5200"
+  kids_pets: "5995"
+  misc_net: "5964"
+  misc_pos: "5999"
+  personal_care: "7298"
+  shopping_net: "5969"
+  shopping_pos: "5311"
+  travel: "4722"

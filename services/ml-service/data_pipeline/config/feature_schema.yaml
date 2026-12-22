@@ -1,0 +1,30 @@
+# Shared feature contract: Python training (FR-3) <-> Go Feature Builder (FR-2, PFD-18).
+# The Python pipeline READS windows and defaults from this file. Go must follow the same rules.
+# Any change here needs approval from both ML and Backend and a version bump.
+version: 1.0.0
+
+semantics:
+  key: card_token
+  # Transactions are processed in this order; it is also the replay order.
+  ordering: [timestamp, transaction_id]
+  # Window is (t - window, t]. A transaction exactly `window` old is already outside:
+  #   ZREMRANGEBYSCORE key -inf (t - window)
+  window_interval: left_open_right_closed
+  # The scored transaction itself is counted (SRS FR-2: 10 tx in 60 s -> card_1hr_count = 10).
+  includes_current: true
+  timestamp_unit: ms
+  # Sums use integer cents: round(amount * 100), halves to even (Go: math.RoundToEven).
+  money_rounding: cents_half_even
+
+features:
+  - {name: amount, dtype: float64, kind: payload}
+  - {name: merchant_category_code, dtype: string, kind: payload, default: "0000"}
+  - {name: card_1hr_count, dtype: int64, kind: window_count, window_seconds: 3600}
+  - {name: card_24hr_count, dtype: int64, kind: window_count, window_seconds: 86400}
+  - {name: card_7d_count, dtype: int64, kind: window_count, window_seconds: 604800}
+  - {name: card_24hr_spend, dtype: float64, kind: window_sum, window_seconds: 86400}
+  # Haversine km (Earth radius 6371.0088) between this and the card's previous transaction,
+  # divided by elapsed hours. Elapsed time is floored at min_elapsed_seconds.
+  # default is used when there is no previous transaction inside window_seconds or no location.
+  - {name: ip_velocity_kmh, dtype: float64, kind: geo_velocity, window_seconds: 604800,
+     min_elapsed_seconds: 1, default: 0.0}

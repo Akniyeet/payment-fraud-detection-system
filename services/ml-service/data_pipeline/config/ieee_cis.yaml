@@ -1,0 +1,15 @@
+dataset: ieee_cis
+# Kaggle "ieee-fraud-detection". Only the labelled files; the Kaggle test set has no labels.
+inputs: [train_transaction.csv, train_identity.csv]
+currency: USD
+split: {train: 0.70, val: 0.15, test: 0.15}
+parity_sample_size: 1000
+parity_min_cards: 10
+# TransactionDT is seconds from an undisclosed origin. This date is a convention, not a fact.
+reference_date: "2017-12-01T00:00:00Z"
+# Extra dataset columns kept for OFFLINE experiments only (regex, full match). Go cannot serve them.
+offline_only_columns: ["ProductCD", "card[46]", "addr[12]", "dist[12]", "[PR]_emaildomain",
+                       "C\\d+", "D\\d+", "M\\d+", "DeviceType"]
+# keep   = leave NaN, LightGBM handles it natively
+# median = numeric medians fitted on TRAIN only (needed for logistic regression, baseline B2)
+offline_only_impute: keep
