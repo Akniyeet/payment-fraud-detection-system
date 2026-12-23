@@ -1,4 +1,9 @@
-# ML service: temporal dataset pipeline (FR-3)
+# ML service (FR-3)
+
+1. [Dataset pipeline](#dataset-pipeline-pfd-24) (PFD-24)
+2. [Model training](#model-training-pfd-25) (PFD-25)
+
+## Dataset pipeline (PFD-24)
 
 Turns raw Sparkov / IEEE-CIS files into versioned train/val/test artifacts with a strict
 chronological 70/15/15 split and an automatic leakage check (risk R4).
@@ -63,3 +68,26 @@ inputs give the same version. File checksums are also equal when library version
   (`card1 + addr1 + first-use day`).
 - IEEE-CIS `offline_*` columns cannot be computed by the Go service.
 - The MCC codes for Sparkov categories are our own mapping (`config/sparkov.yaml`).
+
+## Model training (PFD-25)
+
+```bash
+brew install libomp        # macOS only, once: LightGBM needs it
+python -m training --data data/processed/sparkov/<version>
+```
+
+Takes about 4 minutes on 2 CPU cores. Writes `models/<model_version>/`:
+
+| File | Content |
+|---|---|
+| `model.txt` | Native LightGBM model |
+| `metadata.json` | Feature order, MCC categories, calibration, thresholds, hyperparameters, training date, library versions |
+| `metrics.json`, `evaluation_report.md` | Validation results and comparison with rules B1 |
+| `rules_b1.yaml` | Fitted B1 thresholds and weights, input for the Go rules engine (PFD-16) |
+
+How the score is computed: `probability = sigmoid(a * raw_score + b)`, where `a` and `b` are in
+`metadata.json` under `calibration`. Do not use LightGBM's own probability: class weights inflate it.
+
+- The end of train is used for early stopping and calibration, validation only for the report.
+- The test split cannot be loaded by this code. It is locked until the final M3 experiments.
+- The same data, config and platform give the same `model.txt`. Another CPU type may give small differences.

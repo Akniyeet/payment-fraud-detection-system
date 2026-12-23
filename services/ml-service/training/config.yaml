@@ -1,0 +1,43 @@
+model_version: lgbm-v1.0.0
+seed: 42
+
+# The last part of TRAIN (by time) is used for early stopping, calibration, weight comparison and
+# rule-score checks. The validation split is only used for the report, so its numbers are honest.
+tune_share_of_train: 0.15
+
+lightgbm:
+  objective: binary
+  metric: average_precision      # PR-AUC, not accuracy (risk R1)
+  learning_rate: 0.05
+  num_leaves: 31
+  min_child_samples: 100
+  feature_fraction: 0.9
+  bagging_fraction: 0.8
+  bagging_freq: 1
+  lambda_l2: 5
+  cat_smooth: 50
+  num_threads: 2                 # fixed: part of reproducibility
+max_rounds: 2000
+early_stopping_rounds: 60
+
+# none: 1, sqrt: sqrt(legit / fraud), full: legit / fraud
+class_weight: sqrt
+
+thresholds: {manual_review: 0.35, decline: 0.80}   # SRS FR-4
+targets: {pr_auc: 0.85, recall: 0.80, fpr: 0.04}   # SRS FR-3
+bootstrap_samples: 1000
+
+# Heuristic baseline B1 (docs/09, section 3), chosen on TRAIN from this grid. To keep the baseline
+# strong, every rule gets several levels, from strict to broad: at each level it takes the
+# thresholds with the highest recall that flag at most that share of honest payments.
+# "New merchant + large amount" is not here: merchant history is not in the feature contract.
+rules_b1:
+  fpr_levels: [0.0005, 0.001, 0.0025, 0.005, 0.01]
+  min_weight: 0.01               # levels with a lower fraud share are noise and are dropped
+  night_hours_utc: [22, 23, 0, 1, 2, 3]
+  grid:
+    night_large_amount: {min_amount: [100, 125, 150, 175, 200, 225, 250, 300, 400, 500, 600, 700, 800, 900, 1000]}
+    velocity_1h_high: {min_count: [2, 3, 4, 5, 6]}
+    amount_spike: {min_ratio: [1, 2, 3, 5, 8, 12, 20], min_amount: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]}
+    impossible_travel: {min_kmh: [900, 2000, 5000, 10000, 20000, 50000]}
+    small_payment_burst: {min_count: [2, 3, 4, 5], max_average: [5, 10, 20, 30]}
