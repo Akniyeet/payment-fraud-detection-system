@@ -1,0 +1,92 @@
+# Rules baseline B1 fitted on the training split. Input for the Go rules engine (PFD-16).
+# rule risk = highest weight among its fired levels; score = 1 - product(1 - rule risk)
+night_hours_utc:
+- 22
+- 23
+- 0
+- 1
+- 2
+- 3
+rules:
+  night_large_amount:
+  - params:
+      min_amount: 1000
+    weight: 0.5531
+    train_recall: 0.1062
+    train_fpr: 0.0005
+  - params:
+      min_amount: 700
+    weight: 0.7605
+    train_recall: 0.3778
+    train_fpr: 0.001
+  - params:
+      min_amount: 500
+    weight: 0.144
+    train_recall: 0.4078
+    train_fpr: 0.00203
+  - params:
+      min_amount: 300
+    weight: 0.2586
+    train_recall: 0.5504
+    train_fpr: 0.00441
+  - params:
+      min_amount: 225
+    weight: 0.1647
+    train_recall: 0.6413
+    train_fpr: 0.00709
+  velocity_1h_high:
+  - params:
+      min_count: 5
+    weight: 0.2004
+    train_recall: 0.0166
+    train_fpr: 0.00039
+  - params:
+      min_count: 4
+    weight: 0.086
+    train_recall: 0.0552
+    train_fpr: 0.00277
+  amount_spike:
+  - params:
+      min_ratio: 1
+      min_amount: 1000
+    weight: 0.257
+    train_recall: 0.1254
+    train_fpr: 0.00211
+  - params:
+      min_ratio: 1
+      min_amount: 700
+    weight: 0.4622
+    train_recall: 0.416
+    train_fpr: 0.00407
+  - params:
+      min_ratio: 1
+      min_amount: 500
+    weight: 0.0301
+    train_recall: 0.4395
+    train_fpr: 0.00848
+  impossible_travel:
+  - params:
+      min_kmh: 50000
+    weight: 0.0375
+    train_recall: 0.0025
+    train_fpr: 0.00038
+  - params:
+      min_kmh: 20000
+    weight: 0.0343
+    train_recall: 0.006
+    train_fpr: 0.00094
+  - params:
+      min_kmh: 10000
+    weight: 0.0254
+    train_recall: 0.0105
+    train_fpr: 0.00196
+  - params:
+      min_kmh: 5000
+    weight: 0.0245
+    train_recall: 0.019
+    train_fpr: 0.00392
+  - params:
+      min_kmh: 2000
+    weight: 0.0218
+    train_recall: 0.0416
+    train_fpr: 0.00981

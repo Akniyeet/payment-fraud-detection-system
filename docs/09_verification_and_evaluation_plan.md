@@ -186,3 +186,23 @@ Plus: a precision–recall curve per configuration, a "load (RPS) → P99 latenc
 | M2 – Pre-defense 2 | Unit, API, integration, idempotency, contract, parity and security tests in CI; rules baseline (B1) measured on validation |
 | End of Feb 2027 | All configurations runnable; first load test |
 | M3 – Final pre-defense (Apr 2027) | Final test-split runs, load and fault tests, explainability check, results table and charts |
+
+## 13. Baseline results on validation (PFD-25)
+
+Sparkov `14a8d3e5a9da`, validation split: 277,859 transactions, 1,221 fraud. Model `lgbm-v1.0.0`, 7 contract features. The test split was not used.
+
+| Metric (validation split) | B1 rules | M1 LightGBM |
+|---|---:|---:|
+| PR-AUC | 0.3487 | 0.8990 |
+| ROC-AUC | 0.8581 | 0.9986 |
+| Recall at FPR <= 4 % | 72.81 % | 99.10 % |
+| Recall at FPR <= 1 % | 63.72 % | 97.46 % |
+| Recall at score >= 0.35 | 44.47 % | 83.54 % |
+| Precision at score >= 0.35 | 32.44 % | 79.69 % |
+| FPR at score >= 0.35 | 0.409 % | 0.094 % |
+| False alarms at score >= 0.35 | 1,131 | 260 |
+| Prevented loss at score >= 0.35 | 77.55 % | 87.25 % |
+
+Recall gap at FPR ≤ 1 %: 33.7 pp, 95 % CI [31.1, 36.4].
+
+These are intermediate numbers, not the final results of section 9. FR-3 and E3 stay open until the model is evaluated on IEEE-CIS. B1 uses our own rule set and must be re-checked once PFD-16 is merged. Full report and limitations: [`evaluation_report.md`](../services/ml-service/models/lgbm-v1.0.0/evaluation_report.md).
