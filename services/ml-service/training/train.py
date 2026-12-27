@@ -73,11 +73,11 @@ def run(data_dir: Path, config_path: Path, out_root: Path) -> Path:
     rules = fit_rules(x[fit], y[fit], cfg["rules_b1"])
     b1 = score_rules(x_val, rules)
 
-    # 3. What hour_of_day would add. Not served: it is not in the contract.
-    with_hour = contract + ["hour_of_day"]
-    h_fit, h_tune, h_v = matrices(with_hour)
-    hour_model = fit_model(cfg, with_hour, h_fit, y[fit], h_tune, y[~fit], cfg["class_weight"])
-    p_hour = hour_model.predict(h_v, raw_score=True)
+    # 3. What hour_of_day adds: the same training without it (feature schema 1.0.0)
+    no_hour = [f for f in contract if f != "hour_of_day"]
+    n_fit, n_tune, n_v = matrices(no_hour)
+    p_no_hour = fit_model(cfg, no_hour, n_fit, y[fit], n_tune, y[~fit],
+                          cfg["class_weight"]).predict(n_v, raw_score=True)
 
     th = cfg["thresholds"]
     b1_any = ev.flagged(y_val, b1 > 0, amount)
@@ -89,7 +89,7 @@ def run(data_dir: Path, config_path: Path, out_root: Path) -> Path:
     metrics = {
         "split": "val", "rows": len(y_val), "fraud": int(y_val.sum()), "fraud_rate": float(y_val.mean()),
         "lightgbm": ev.ranking(y_val, p_val), "rules_b1": ev.ranking(y_val, b1),
-        "lightgbm_with_hour": ev.ranking(y_val, p_hour),
+        "lightgbm_without_hour": ev.ranking(y_val, p_no_hour),
         "at_srs_thresholds": {
             "lightgbm": ev.flagged(y_val, p_val >= th["manual_review"], amount),
             "rules_b1": ev.flagged(y_val, b1 >= th["manual_review"], amount)},
@@ -101,7 +101,7 @@ def run(data_dir: Path, config_path: Path, out_root: Path) -> Path:
         "recall_gap_vs_b1_at_fpr_1pct": ev.bootstrap_recall_gap(
             y_val, p_val, b1, 0.01, cfg["bootstrap_samples"], cfg["seed"]),
         "recall_gap_hour_at_fpr_0.1pct": ev.bootstrap_recall_gap(
-            y_val, p_hour, p_val, 0.001, cfg["bootstrap_samples"], cfg["seed"]),
+            y_val, p_val, p_no_hour, 0.001, cfg["bootstrap_samples"], cfg["seed"]),
         "operating_points_from_tune": operating, "calibration_check": ev.reliability(y_val, p_val),
         "class_weight_comparison": weights_table,
         "importance_gain_share": dict(sorted(zip(contract, (gain / gain.sum()).round(4).tolist()),

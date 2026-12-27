@@ -1,5 +1,4 @@
-"""Heuristic rules baseline B1. Uses only the feature contract plus the hour of `timestamp`,
-so the Go gateway can compute exactly the same rules (PFD-16)."""
+"""Heuristic rules baseline B1. Uses only the feature contract, so the Go gateway can compute exactly the same rules (PFD-16)."""
 from itertools import product
 
 import numpy as np

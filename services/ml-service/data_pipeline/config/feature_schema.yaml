@@ -1,7 +1,7 @@
 # Shared feature contract: Python training (FR-3) <-> Go Feature Builder (FR-2, PFD-18).
 # The Python pipeline READS windows and defaults from this file. Go must follow the same rules.
 # Any change here needs approval from both ML and Backend and a version bump.
-version: 1.0.0
+version: 1.1.0   # 1.1.0: added hour_of_day
 
 semantics:
   key: card_token
@@ -28,3 +28,6 @@ features:
   # default is used when there is no previous transaction inside window_seconds or no location.
   - {name: ip_velocity_kmh, dtype: float64, kind: geo_velocity, window_seconds: 604800,
      min_elapsed_seconds: 1, default: 0.0}
+  # UTC hour of the scored transaction, 0-23. Taken from its own timestamp, no Redis needed.
+  # Go: ts.UTC().Hour()
+  - {name: hour_of_day, dtype: int64, kind: hour_utc}

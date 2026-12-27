@@ -1,0 +1,81 @@
+{
+  "model_version": "lgbm-v1.1.0",
+  "trained_at": "2026-12-27T11:18:19+00:00",
+  "model_sha256": "9794ba0113ccb877db2fe00cb1d85d358a43f2b0868dff0cb6e78be9bad923cf",
+  "features": [
+    "amount",
+    "merchant_category_code",
+    "card_1hr_count",
+    "card_24hr_count",
+    "card_7d_count",
+    "card_24hr_spend",
+    "ip_velocity_kmh",
+    "hour_of_day"
+  ],
+  "feature_schema_version": "1.1.0",
+  "categories": {
+    "merchant_category_code": [
+      "4722",
+      "5200",
+      "5311",
+      "5411",
+      "5499",
+      "5541",
+      "5812",
+      "5964",
+      "5969",
+      "5995",
+      "5999",
+      "7298",
+      "7997",
+      "7999"
+    ]
+  },
+  "calibration": {
+    "method": "platt",
+    "a": 0.8684120085784017,
+    "b": -1.7359963850972595
+  },
+  "thresholds": {
+    "manual_review": 0.35,
+    "decline": 0.8
+  },
+  "trees": 567,
+  "hyperparameters": {
+    "objective": "binary",
+    "metric": "average_precision",
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_child_samples": 100,
+    "feature_fraction": 0.9,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 5,
+    "cat_smooth": 50,
+    "num_threads": 2,
+    "scale_pos_weight": 13.112747207882546,
+    "seed": 42,
+    "deterministic": true,
+    "force_row_wise": true,
+    "verbose": -1,
+    "num_iterations": 2000,
+    "categorical_column": [
+      1
+    ]
+  },
+  "class_weight": "sqrt",
+  "data": {
+    "dataset": "sparkov",
+    "version": "ec06647b46ab",
+    "fit_rows": 1102173,
+    "tune_rows": 194503,
+    "tune_from": "2020-04-03T17:54:44.000Z"
+  },
+  "libraries": {
+    "python": "3.13.18",
+    "platform": "Linux-x86_64",
+    "lightgbm": "4.6.0",
+    "numpy": "2.2.6",
+    "scikit-learn": "1.7.2"
+  }
+}
