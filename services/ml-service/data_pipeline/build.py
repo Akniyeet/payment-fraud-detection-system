@@ -15,7 +15,7 @@ from .adapters import LOADERS, clean, hash_card
 from .features import RedisReference, compute_features, feature_names
 from .split import SPLITS, temporal_split
 
-PIPELINE_VERSION = "1.1.0"  # bump when code changes the output
+PIPELINE_VERSION = "1.2.0"  # bump when code changes the output
 SCHEMA_PATH = Path(__file__).parent / "config" / "feature_schema.yaml"
 META = ["transaction_id", "card_token", "timestamp"]
 PAYLOAD = ["transaction_id", "card_token", "amount", "currency", "timestamp", "merchant_id",

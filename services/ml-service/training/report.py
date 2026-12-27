@@ -22,7 +22,7 @@ def comparison_table(m: dict) -> str:
 
 
 def render(cfg: dict, meta: dict, m: dict, rules: dict) -> str:
-    t, a, h, s = cfg["targets"], m["lightgbm"], m["lightgbm_with_hour"], m["at_srs_thresholds"]["lightgbm"]
+    t, a, h, s = cfg["targets"], m["lightgbm"], m["lightgbm_without_hour"], m["at_srs_thresholds"]["lightgbm"]
     any_, gap, hgap = m["rules_b1_any_rule"], m["recall_gap_vs_b1_at_fpr_1pct"], m["recall_gap_hour_at_fpr_0.1pct"]
 
     def mark(ok):
@@ -64,10 +64,10 @@ def render(cfg: dict, meta: dict, m: dict, rules: dict) -> str:
         "| Class weight | scale_pos_weight | Trees | PR-AUC, end of train |", "|---|---:|---:|---:|",
         *[f"| {k}{' (used)' if k == cfg['class_weight'] else ''} | {v['scale_pos_weight']} | {v['trees']} | {v['tune_pr_auc']:.4f} |"
           for k, v in m["class_weight_comparison"].items()], "",
-        "## Would hour_of_day help?", "", "| Features | PR-AUC | Recall at FPR <= 1 % | Recall at FPR <= 0.1 % |",
+        "## What hour_of_day adds", "", "| Features | PR-AUC | Recall at FPR <= 1 % | Recall at FPR <= 0.1 % |",
         "|---|---:|---:|---:|",
-        f"| Contract, 7 features (served) | {a['pr_auc']:.4f} | {pct(a['recall_at_fpr_1pct'])} | {pct(a['recall_at_fpr_0.1pct'])} |",
-        f"| Contract + hour_of_day | {h['pr_auc']:.4f} | {pct(h['recall_at_fpr_1pct'])} | {pct(h['recall_at_fpr_0.1pct'])} |", "",
+        f"| Without hour_of_day, 7 features | {h['pr_auc']:.4f} | {pct(h['recall_at_fpr_1pct'])} | {pct(h['recall_at_fpr_0.1pct'])} |",
+        f"| With hour_of_day, 8 features (served) | {a['pr_auc']:.4f} | {pct(a['recall_at_fpr_1pct'])} | {pct(a['recall_at_fpr_0.1pct'])} |", "",
         f"Recall gain at FPR <= 0.1 %: {100 * hgap['mean']:.1f} pp, 95 % CI [{100 * hgap['ci95'][0]:.1f}, "
         f"{100 * hgap['ci95'][1]:.1f}].", "",
         "## Feature importance (share of gain)", "", "| Feature | Share |", "|---|---:|",
@@ -85,7 +85,8 @@ def render(cfg: dict, meta: dict, m: dict, rules: dict) -> str:
         "- `ip_velocity_kmh` is based on merchant coordinates because the dataset has no IP addresses.",
         "- B1 is our own rule set from the evaluation plan, because PFD-16 does not list exact rules. The "
         "\"new merchant\" rule is missing: the contract has no merchant history. Update this table if PFD-16 changes the rules.",
-        "- B1 uses the hour of the day, the served model does not.",
+        "- Night fraud is very pronounced in Sparkov, so `hour_of_day` will probably help less on real payments. "
+        "The hour is UTC, not the customer's local time.",
         "- Hyperparameters are reasonable defaults, not the result of an Optuna search.", "",
     ]
     return "\n".join(out)

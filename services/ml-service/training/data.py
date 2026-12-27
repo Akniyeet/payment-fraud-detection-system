@@ -25,7 +25,8 @@ def load(version_dir: Path, split: str) -> tuple[pd.DataFrame, np.ndarray]:
     x, y = parts["features"], parts["labels"]
     if not (x["transaction_id"].to_numpy() == y["transaction_id"].to_numpy()).all():
         raise ValueError("labels are not aligned with features")
-    x["hour_of_day"] = pd.to_datetime(x["timestamp"], utc=True).dt.hour
+    if "hour_of_day" not in x:
+        raise ValueError("dataset was built with feature schema 1.0.0, rebuild it with data_pipeline")
     return x, y["is_fraud"].to_numpy()
 
 

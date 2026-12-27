@@ -46,6 +46,9 @@ def compute_features(df: pd.DataFrame, schema: dict) -> pd.DataFrame:
             col = d[name]
             out[name] = col.where(col.notna(), f["default"]).to_numpy() if "default" in f else col.to_numpy()
             continue
+        if kind == "hour_utc":
+            out[name] = ts // 3_600_000 % 24
+            continue
         window = f["window_seconds"] * 1000
         start = np.searchsorted(line, line - window, side="right")
         if kind == "window_count":
@@ -83,6 +86,9 @@ class RedisReference:
             kind, name = f["kind"], f["name"]
             if kind == "payload":
                 out[name] = f["default"] if "default" in f and pd.isna(tx[name]) else tx[name]
+                continue
+            if kind == "hour_utc":
+                out[name] = now // 3_600_000 % 24
                 continue
             limit = now - f["window_seconds"] * 1000
             inside = [e for e in window if e[0] > limit]

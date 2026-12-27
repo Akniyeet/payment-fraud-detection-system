@@ -189,20 +189,29 @@ Plus: a precision–recall curve per configuration, a "load (RPS) → P99 latenc
 
 ## 13. Baseline results on validation (PFD-25)
 
-Sparkov `14a8d3e5a9da`, validation split: 277,859 transactions, 1,221 fraud. Model `lgbm-v1.0.0`, 7 contract features. The test split was not used.
+Sparkov `ec06647b46ab`, validation split: 277,859 transactions, 1,221 fraud. Model `lgbm-v1.1.0`, 8 contract features (feature schema 1.1.0). The test split was not used.
 
 | Metric (validation split) | B1 rules | M1 LightGBM |
 |---|---:|---:|
-| PR-AUC | 0.3487 | 0.8990 |
-| ROC-AUC | 0.8581 | 0.9986 |
-| Recall at FPR <= 4 % | 72.81 % | 99.10 % |
-| Recall at FPR <= 1 % | 63.72 % | 97.46 % |
-| Recall at score >= 0.35 | 44.47 % | 83.54 % |
-| Precision at score >= 0.35 | 32.44 % | 79.69 % |
-| FPR at score >= 0.35 | 0.409 % | 0.094 % |
-| False alarms at score >= 0.35 | 1,131 | 260 |
-| Prevented loss at score >= 0.35 | 77.55 % | 87.25 % |
+| PR-AUC | 0.3487 | 0.9455 |
+| ROC-AUC | 0.8581 | 0.9993 |
+| Recall at FPR <= 4 % | 72.81 % | 99.75 % |
+| Recall at FPR <= 1 % | 63.72 % | 98.77 % |
+| Recall at score >= 0.35 | 44.47 % | 88.45 % |
+| Precision at score >= 0.35 | 32.44 % | 85.51 % |
+| FPR at score >= 0.35 | 0.409 % | 0.066 % |
+| False alarms at score >= 0.35 | 1,131 | 183 |
+| Prevented loss at score >= 0.35 | 77.55 % | 91.94 % |
 
-Recall gap at FPR ≤ 1 %: 33.7 pp, 95 % CI [31.1, 36.4].
+Recall gap at FPR ≤ 1 %: 35.0 pp, 95 % CI [32.4, 37.7].
 
-These are intermediate numbers, not the final results of section 9. FR-3 and E3 stay open until the model is evaluated on IEEE-CIS. B1 uses our own rule set and must be re-checked once PFD-16 is merged. Full report and limitations: [`evaluation_report.md`](../services/ml-service/models/lgbm-v1.0.0/evaluation_report.md).
+### Effect of `hour_of_day`
+
+| Features | PR-AUC | Recall at FPR <= 1 % | Recall at FPR <= 0.1 % |
+|---|---:|---:|---:|
+| 7, without `hour_of_day` (`lgbm-v1.0.0`) | 0.8990 | 97.46 % | 83.95 % |
+| 8, with `hour_of_day` (`lgbm-v1.1.0`) | 0.9455 | 98.77 % | 90.91 % |
+
+Gain at FPR ≤ 0.1 %: 7.0 pp, 95 % CI [5.2, 8.9]. Night fraud is very pronounced in the synthetic Sparkov data, so the gain on real payments will probably be smaller.
+
+These are intermediate numbers, not the final results of section 9. FR-3 and E3 stay open until the model is evaluated on IEEE-CIS. B1 uses our own rule set and must be re-checked once PFD-16 is merged. Full report and limitations: [`evaluation_report.md`](../services/ml-service/models/lgbm-v1.1.0/evaluation_report.md).

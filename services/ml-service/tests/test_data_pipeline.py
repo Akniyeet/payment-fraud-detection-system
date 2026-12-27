@@ -39,6 +39,14 @@ def test_window_boundary(name, window):
     assert compute_features(txs([0, window]), SCHEMA)[name].iloc[1] == 1
 
 
+def test_hour_of_day_is_utc():
+    ms = [pd.Timestamp(t).value // 1_000_000 for t in
+          ("2020-01-01T00:00:00Z", "2020-01-01T23:59:59.999Z", "2020-01-02T02:30:00+05:00")]
+    d = txs(sorted(ms))
+    assert sorted(compute_features(d, SCHEMA)["hour_of_day"]) == [0, 21, 23]
+    assert RedisReference(SCHEMA).score(d.iloc[0].to_dict())["hour_of_day"] == 0
+
+
 def test_cards_do_not_mix():
     f = compute_features(pd.concat([txs([0, 1000], "A"), txs([500, 1500], "B")], ignore_index=True), SCHEMA)
     assert f["card_7d_count"].tolist() == [1, 2, 1, 2]

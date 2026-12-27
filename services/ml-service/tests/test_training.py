@@ -40,7 +40,7 @@ def test_training_is_reproducible_and_beats_rules(dataset, config, tmp_path):
     for name in ("model.txt", "metrics.json", "rules_b1.yaml", "evaluation_report.md"):
         assert (a / name).read_bytes() == (b / name).read_bytes(), name
     meta, m = (json.loads((a / f).read_text()) for f in ("metadata.json", "metrics.json"))
-    assert len(meta["features"]) == 7 and "hour_of_day" not in meta["features"]
+    assert len(meta["features"]) == 8 and meta["features"][-1] == "hour_of_day"
     assert {"trained_at", "hyperparameters", "model_version", "model_sha256"} <= meta.keys()
     assert m["lightgbm"]["pr_auc"] > m["rules_b1"]["pr_auc"]
     assert sum(v["legit"] + v["fraud"] for v in m["tiers"]["lightgbm"].values()) == m["rows"]
