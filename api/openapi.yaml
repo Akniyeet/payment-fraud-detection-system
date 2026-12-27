@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: Real-Time Payment Fraud Detection API
-  version: 1.0.0
+  version: 1.1.0
   description: >
     Shared OpenAPI 3.1 interface contract across the Go Scoring Gateway,
     Python FastAPI ML Inference Service (LightGBM + TreeSHAP), and React
     Analyst Dashboard. Feature vector definitions are synchronized 1-to-1 with
-    services/ml-service/data_pipeline/config/feature_schema.yaml (v1.0.0).
+    services/ml-service/data_pipeline/config/feature_schema.yaml (v1.1.0).
     Decision thresholds follow SRS FR-4 (< 0.35 ALLOW, 0.35-0.80 MANUAL_REVIEW,
     >= 0.80 DECLINE). On ML timeout (> 30 ms) or unavailability, the gateway
     degrades gracefully to baseline heuristic rules (B1) with risk_level
@@ -50,7 +50,7 @@ paths:
       summary: Synchronous real-time fraud scoring
       description: >
         Validates incoming payment payload, checks Redis idempotency cache,
-        computes sliding-window velocity features per feature_schema.yaml v1.0.0
+        computes sliding-window velocity features per feature_schema.yaml v1.1.0
         (left-open/right-closed window, includes_current=true, cents_half_even),
         executes baseline rules (B1) and LightGBM ML scoring (30 ms timeout budget),
         and returns a tri-tier routing decision.
@@ -232,7 +232,7 @@ paths:
       summary: Internal LightGBM risk scoring with TreeSHAP attributions
       description: >
         Called synchronously by the Go Gateway with a strict 30 ms timeout budget.
-        Accepts the exact 7-feature vector from feature_schema.yaml (v1.0.0) and
+        Accepts the exact 8-feature vector from feature_schema.yaml (v1.1.0) and
         returns calibrated fraud probability plus top-3 TreeSHAP risk drivers.
       operationId: predictFraud
       requestBody:
@@ -317,10 +317,10 @@ components:
           example: "1.0.0-alpha"
         model_version:
           type: ["string", "null"]
-          example: "lgbm-v1.0.0"
+          example: "lgbm-v1.1.0"
         feature_schema_version:
           type: ["string", "null"]
-          example: "1.0.0"
+          example: "1.1.0"
         timestamp:
           type: string
           format: date-time
@@ -663,8 +663,8 @@ components:
     MLFeatureVector:
       type: object
       description: >
-        Exact 7-feature vector matching services/ml-service/data_pipeline/config/feature_schema.yaml
-        (version 1.0.0). Window semantics: (t - window, t], includes_current=true,
+        Exact 8-feature vector matching services/ml-service/data_pipeline/config/feature_schema.yaml
+        (version 1.1.0). Window semantics: (t - window, t], includes_current=true,
         timestamp_unit=ms, money_rounding=cents_half_even.
       required:
         - amount
@@ -674,6 +674,7 @@ components:
         - card_7d_count
         - card_24hr_spend
         - ip_velocity_kmh
+        - hour_of_day
       additionalProperties: false
       properties:
         amount:
@@ -715,6 +716,13 @@ components:
           default: 0.0
           description: Haversine geo-velocity km/h over 604800s window (min_elapsed_seconds=1, default 0.0)
           example: 840.2
+        hour_of_day:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 23
+          description: UTC hour of the scored transaction (0-23), derived from timestamp per feature_schema.yaml v1.1.0
+          example: 14
 
     MLPredictRequest:
       type: object
@@ -725,8 +733,8 @@ components:
           format: uuid
         feature_schema_version:
           type: string
-          default: "1.0.0"
-          example: "1.0.0"
+          default: "1.1.0"
+          example: "1.1.0"
         features:
           $ref: "#/components/schemas/MLFeatureVector"
 
@@ -753,7 +761,7 @@ components:
           example: 11.4
         model_version:
           type: string
-          example: "lgbm-v1.0.0"
+          example: "lgbm-v1.1.0"
         shap_top_3:
           type: array
           maxItems: 3
