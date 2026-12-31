@@ -22,7 +22,7 @@ func TestRoutes(t *testing.T) {
 		{"unknown path", http.MethodGet, "/nope", http.StatusNotFound, "404 page not found\n"},
 	}
 
-	router := NewRouter(slog.New(slog.DiscardHandler), nil)
+	router := NewRouter(slog.New(slog.DiscardHandler), nil, nil)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -41,7 +41,7 @@ func TestRoutes(t *testing.T) {
 
 func TestRequestLog(t *testing.T) {
 	var buf bytes.Buffer
-	router := NewRouter(slog.New(slog.NewJSONHandler(&buf, nil)), nil)
+	router := NewRouter(slog.New(slog.NewJSONHandler(&buf, nil)), nil, nil)
 
 	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/healthz", nil))
 

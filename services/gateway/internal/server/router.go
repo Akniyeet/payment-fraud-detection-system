@@ -11,14 +11,14 @@ import (
 )
 
 // NewRouter builds the gateway's HTTP handler.
-func NewRouter(logger *slog.Logger, verdicts VerdictStore) http.Handler {
+func NewRouter(logger *slog.Logger, verdicts VerdictStore, feats FeatureStore) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(logger))
 	r.Use(middleware.Recoverer)
 
 	r.Get("/healthz", healthz)
-	r.With(idempotent(logger, verdicts)).Post("/api/v1/transactions/score", score)
+	r.With(idempotent(logger, verdicts)).Post("/api/v1/transactions/score", score(logger, feats))
 
 	return r
 }
