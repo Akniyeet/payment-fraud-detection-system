@@ -1,12 +1,34 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Akniyeet/payment-fraud-detection-system/services/gateway/internal/features"
 )
+
+type fakeFeatures struct{ err error }
+
+func (f fakeFeatures) Record(context.Context, features.Transaction) (features.Features, error) {
+	return features.Features{TxCount1h: 1}, f.err
+}
+
+func TestScoreFeatureStoreDown(t *testing.T) {
+	router := NewRouter(slog.New(slog.DiscardHandler), &fakeStore{m: map[string][]byte{}}, fakeFeatures{errors.New("down")})
+	body := `{"transaction_id":"tx-1","card_token":"tok-1","amount":1,"merchant_id":"m-1","category":"grocery","timestamp":"2026-12-30T12:00:00Z"}`
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/transactions/score", strings.NewReader(body)))
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", rec.Code)
+	}
+}
 
 func TestScore(t *testing.T) {
 	const valid = `{"transaction_id":"tx-1","card_token":"tok-1","amount":12.5,"merchant_id":"m-1","category":"grocery","timestamp":"2026-12-30T12:00:00Z"}`
@@ -19,7 +41,7 @@ func TestScore(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"valid", valid, http.StatusOK, `{"transaction_id":"tx-1","decision":"APPROVE","score":0}`},
+		{"valid", valid, http.StatusOK, `{"transaction_id":"tx-1","decision":"APPROVE","score":0,"features":{"tx_count_1h":1,"tx_count_24h":0,"tx_count_7d":0,"amount_sum_24h":0,"ip_tx_count_1h":0}}`},
 		{"empty body", "", http.StatusBadRequest, badJSON},
 		{"broken JSON", `{"card_token":`, http.StatusBadRequest, badJSON},
 		{"trailing data", valid + `{}`, http.StatusBadRequest, badJSON},
@@ -32,10 +54,11 @@ func TestScore(t *testing.T) {
 		{"zero amount", without(`12.5`, `0`), http.StatusBadRequest, `{"error":"amount must be greater than 0"}`},
 		{"no merchant_id", without(`"merchant_id":"m-1",`, ""), http.StatusBadRequest, `{"error":"merchant_id is required"}`},
 		{"no category", without(`"category":"grocery",`, ""), http.StatusBadRequest, `{"error":"category is required"}`},
+		{"bad ip", without(`{`, `{"ip_address":"nope",`), http.StatusBadRequest, `{"error":"ip_address is invalid"}`},
 		{"no timestamp", without(`,"timestamp":"2026-12-30T12:00:00Z"`, ""), http.StatusBadRequest, `{"error":"timestamp is required"}`},
 	}
 
-	router := NewRouter(slog.New(slog.DiscardHandler), nil)
+	router := NewRouter(slog.New(slog.DiscardHandler), &fakeStore{m: map[string][]byte{}}, fakeFeatures{})
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

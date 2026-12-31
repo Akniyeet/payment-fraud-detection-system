@@ -51,7 +51,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	srv := &http.Server{
-		Handler:           server.NewRouter(logger, store.NewVerdicts(rdb)),
+		Handler:           server.NewRouter(logger, store.NewVerdicts(rdb), store.NewFeatures(rdb)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
