@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Akniyeet/payment-fraud-detection-system/services/gateway/internal/server"
+	"github.com/Akniyeet/payment-fraud-detection-system/services/gateway/internal/store"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -34,13 +35,23 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		addr = ":8080"
 	}
 
+	redisURL := os.Getenv("REDIS_URL")
+	if redisURL == "" {
+		redisURL = "redis://localhost:6379/0"
+	}
+	rdb, err := store.NewRedis(redisURL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rdb.Close() }()
+
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 
 	srv := &http.Server{
-		Handler:           server.NewRouter(logger),
+		Handler:           server.NewRouter(logger, store.NewVerdicts(rdb)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

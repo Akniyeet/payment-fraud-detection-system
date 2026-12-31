@@ -35,7 +35,7 @@ func TestScore(t *testing.T) {
 		{"no timestamp", without(`,"timestamp":"2026-12-30T12:00:00Z"`, ""), http.StatusBadRequest, `{"error":"timestamp is required"}`},
 	}
 
-	router := NewRouter(slog.New(slog.DiscardHandler))
+	router := NewRouter(slog.New(slog.DiscardHandler), nil)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
